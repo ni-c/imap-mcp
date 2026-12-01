@@ -71,46 +71,59 @@ describe('the PDF pre-scan is linear in the number of streams', () => {
   }
 });
 
+/**
+ * 100 000 unclosed tags for the small run, 400 000 for the large one — the
+ * count the OOXML cases used to time against a fixed second, which a coverage
+ * run on a busy runner overshot (1 018 ms on 2026-12-01) without anything
+ * having become slower.
+ */
+const unclosed = (size: number): number => Math.round(size / 26);
+
 describe('the OOXML readers are linear in the number of unclosed tags', () => {
-  it('reads relationships that never close in under a second', async () => {
-    const files = {
-      'xl/workbook.xml':
-        '<workbook><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>',
-      'xl/_rels/workbook.xml.rels': '<Relationship '.repeat(400_000),
-      'xl/worksheets/sheet1.xml':
-        '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
-    };
-    expect(await timed(() => extract('xlsx', files))).toBeLessThan(1_000);
-  }, 20_000);
+  it('reads relationships that never close in linear time', async () => {
+    await expectLinear((size) =>
+      extract('xlsx', {
+        'xl/workbook.xml':
+          '<workbook><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels': '<Relationship '.repeat(unclosed(size)),
+        'xl/worksheets/sheet1.xml':
+          '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
+      })
+    );
+  }, 40_000);
 
-  it('reads sheets that never close in under a second', async () => {
-    const files = {
-      'xl/workbook.xml': '<workbook><sheets>' + '<sheet '.repeat(400_000),
-      'xl/_rels/workbook.xml.rels':
-        '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
-      'xl/worksheets/sheet1.xml':
-        '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
-    };
-    expect(await timed(() => extract('xlsx', files))).toBeLessThan(1_000);
-  }, 20_000);
+  it('reads sheets that never close in linear time', async () => {
+    await expectLinear((size) =>
+      extract('xlsx', {
+        'xl/workbook.xml':
+          '<workbook><sheets>' + '<sheet '.repeat(unclosed(size)),
+        'xl/_rels/workbook.xml.rels':
+          '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+        'xl/worksheets/sheet1.xml':
+          '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
+      })
+    );
+  }, 40_000);
 
-  it('reads spreadsheet cells that never close in under a second', async () => {
-    const files = {
-      'content.xml':
-        '<office:spreadsheet><table:table table:name="T"><table:table-row>' +
-        '<table:table-cell>'.repeat(400_000),
-    };
-    expect(await timed(() => extract('ods', files))).toBeLessThan(1_000);
-  }, 20_000);
+  it('reads spreadsheet cells that never close in linear time', async () => {
+    await expectLinear((size) =>
+      extract('ods', {
+        'content.xml':
+          '<office:spreadsheet><table:table table:name="T"><table:table-row>' +
+          '<table:table-cell>'.repeat(unclosed(size)),
+      })
+    );
+  }, 40_000);
 
-  it('reads shared strings that never close in under a second', async () => {
-    const files = {
-      'xl/sharedStrings.xml': '<sst>' + '<si><r>'.repeat(400_000),
-      'xl/worksheets/sheet1.xml':
-        '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
-    };
-    expect(await timed(() => extract('xlsx', files))).toBeLessThan(1_000);
-  }, 20_000);
+  it('reads shared strings that never close in linear time', async () => {
+    await expectLinear((size) =>
+      extract('xlsx', {
+        'xl/sharedStrings.xml': '<sst>' + '<si><r>'.repeat(unclosed(size)),
+        'xl/worksheets/sheet1.xml':
+          '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
+      })
+    );
+  }, 40_000);
 });
 
 describe('link destinations are linear in the number of anchors', () => {
@@ -135,10 +148,18 @@ describe('link destinations are linear in the number of anchors', () => {
     }, 40_000);
   }
 
-  it('answers one attribute value of 500 000 spaces at once', () => {
-    const html = `<a href="${' '.repeat(500_000)}https://x.example/">x</a>`;
-    const started = performance.now();
-    htmlToTextWithLinks(html, schemes);
-    expect(performance.now() - started).toBeLessThan(1_000);
-  });
+  // One attribute value, not many, with the run in its middle: a leading run
+  // is consumed in one go by the `^…` half of a pattern trim, and only a run
+  // that the `…+$` half has to try from every position is quadratic. Both
+  // sizes stay under the 512 000 characters htmlToText reads — past them the
+  // tag never closes, there is no anchor, and the large run is cheap enough
+  // to make anything look linear.
+  it('answers one attribute value with up to 400 000 inner spaces in linear time', async () => {
+    await expectLinear(async (size) =>
+      htmlToTextWithLinks(
+        `<a href="https://x.example/${' '.repeat(Math.round(size / 26))}x">x</a>`,
+        schemes
+      )
+    );
+  }, 40_000);
 });
