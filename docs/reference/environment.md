@@ -18,6 +18,7 @@ All configuration is by environment variable; there is no config file.
 | `IMAP_INSECURE_TLS` | no       | `false`    | `true` accepts self-signed certificates, scoped to this connection            |
 | `IMAP_TRUSTED_AUTHSERV_ID` | no | —      | The authserv-id your provider stamps; without it every verdict is forgeable   |
 | `IMAP_COMMAND_TIMEOUT_SECONDS` | no | `30` | Seconds one IMAP command may take, from 1 to 600                          |
+| `IMAP_LINK_SCHEMES` | no | `https,http,mailto` | Schemes whose link destinations an HTML-only body shows; `none` for none |
 | `ELICITATION`       | no       | `true`     | `false` replaces the approval dialog with the two-call token. **Not prefixed** |
 
 There are also `IMAP_MAX_MESSAGES`, `IMAP_MAX_ATTACHMENT_BYTES`,
@@ -168,3 +169,22 @@ not inherit it and a later crash report cannot carry it. It is not gone from
 `/proc/<pid>/environ`: the kernel serves that from the environment the process started
 with, and any process of the same user can read it there. The child that parses
 attachments runs under Node's permission model and cannot.
+
+## `IMAP_LINK_SCHEMES`
+
+Which link destinations a message read from its HTML shows next to the link text, as a
+comma-separated list of URI schemes. The default is `https,http,mailto`; `tel` is a
+common addition. Schemes are compared case-insensitively, as RFC 3986 says they are.
+
+- `none` shows no destinations, which is the output of 0.8.0 and earlier. It has to
+  stand alone; `none,https` stops the server.
+- An entry that is not a scheme stops the server, and so do `javascript`, `vbscript`,
+  `data`, `blob`, `filesystem`, `about`, `file`, `cid` and `mid` — they run code, carry
+  their own content, read the local machine or point inside the message itself.
+- At most 16 entries. Empty, or nothing but commas, is the default.
+
+It applies to the body of `get_message` and to a `text/html` attachment read with
+`get_attachments`; a message with a plain-text part is shown from that part and is not
+affected, and neither is the text extracted from a document. `get_server_info` reports
+the value as `limits.link_schemes`. What the destinations look like and what is never
+shown is in [links in HTML-only mail](/guide/configuration#links-in-html-only-mail).

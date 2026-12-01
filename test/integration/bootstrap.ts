@@ -106,6 +106,27 @@ function plain(subject: string, body: string): string {
   ].join('\r\n');
 }
 
+/**
+ * A message with nothing but an HTML part, the way a booking system or a
+ * newsletter tool sends one: a button whose destination is only in the href,
+ * and a `javascript:` link that must stay text.
+ */
+function htmlOnly(subject: string): string {
+  return [
+    `From: Sender <sender@example.org>`,
+    `To: Integration <${ADDRESS}>`,
+    `Subject: ${subject}`,
+    `Date: Mon, 01 Sep 2026 10:00:00 +0000`,
+    `Message-ID: <${subject.replace(/\W+/g, '-')}@example.org>`,
+    `MIME-Version: 1.0`,
+    `Content-Type: text/html; charset=utf-8`,
+    ``,
+    '<html><body><p>Your viewing is reserved.</p>',
+    '<p><a href="https://booking.example.org/confirm?id=42&amp;lang=en">Confirm viewing</a></p>',
+    '<p><a href="javascript:alert(1)">Cancel</a></p></body></html>',
+  ].join('\r\n');
+}
+
 /** A message with one small attachment, for `get_attachments`. */
 function withAttachment(subject: string): string {
   const boundary = 'integration-boundary';
@@ -227,6 +248,7 @@ export const SUBJECTS = {
   attachment: 'Integration message with an attachment',
   executable: 'Integration message with an executable attachment',
   documents: 'Integration message with document attachments',
+  htmlOnly: 'Integration message with only an HTML part',
   toMove: 'Integration message to move',
   toDelete: 'Integration message to delete',
 };
@@ -258,6 +280,7 @@ export async function bootstrap(): Promise<Sandbox> {
   await deliver(withAttachment(SUBJECTS.attachment));
   await deliver(withExecutableAttachment(SUBJECTS.executable));
   await deliver(withDocuments(SUBJECTS.documents));
+  await deliver(htmlOnly(SUBJECTS.htmlOnly));
 
   const downloadDir = await mkdtemp(join(tmpdir(), 'imap-mcp-integration-'));
 
@@ -268,6 +291,7 @@ export async function bootstrap(): Promise<Sandbox> {
       SUBJECTS.attachment,
       SUBJECTS.executable,
       SUBJECTS.documents,
+      SUBJECTS.htmlOnly,
     ],
     env: {
       IMAP_HOST: '127.0.0.1',

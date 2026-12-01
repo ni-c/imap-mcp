@@ -255,7 +255,7 @@ export function hasDeceptiveFormatting(text: string): boolean {
  * URL, a bare domain, an address or a fragment glued to punctuation — counts,
  * and so does anything that can make text look like what it is not.
  */
-function misleads(text: string, href: string): boolean {
+export function misleads(text: string, href: string): boolean {
   if (hasDeceptiveFormatting(text)) return true;
   const host = hrefHost(href);
   if (host.split('.').some((label) => label.startsWith('xn--'))) return true;

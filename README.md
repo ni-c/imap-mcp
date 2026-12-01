@@ -69,6 +69,12 @@ dropped on a best-effort basis (the fencing, not the stripping, is what carries 
 markdown image syntax — inline and reference style — is defused so a rendering client cannot be
 made to fetch a tracking URL.
 
+A message without a plain-text part is read from its HTML, and a link there keeps its
+destination: `Accept offer <https://example.com/offer>`, never `[Accept offer](…)`, so the text
+cannot hide where it points. Only `https`, `http` and `mailto` by default (`IMAP_LINK_SCHEMES`,
+`none` to show none); `javascript:`, `data:`, `file:`, `cid:` and relative links stay text, and
+link text that names another host than the one it opens is reported as `deceptive-link`.
+
 That covers folder names too: a folder name is chosen by whoever created
 the folder, which on a shared mailbox is not necessarily you. `list_mailboxes` returns the name
 twice — `path` exactly as the server spelled it, because that is the handle every other tool
@@ -124,6 +130,7 @@ guard. See [Asking a person](https://imap-mcp.ni-c.de/guide/approval).
 | `IMAP_MAX_EXTRACT_BYTES`       | no       | `10485760`    | Ceiling for reading a document's text; max `67108864`        |
 | `IMAP_COMMAND_TIMEOUT_SECONDS` | no       | `30`          | Seconds one IMAP command may take; max `600`                 |
 | `IMAP_ATTACHMENT_TYPES`        | no       | see below     | Comma-separated content-type allowlist                       |
+| `IMAP_LINK_SCHEMES`            | no       | see below     | Schemes whose link destinations HTML-only mail shows         |
 | `IMAP_DOWNLOAD_DIR`            | no       | —             | Setting it allows saving attachments there                   |
 | `IMAP_INSECURE_TLS`            | no       | `false`       | Exactly `true` accepts a self-signed certificate             |
 | `ELICITATION`                  | no       | `true`        | `false` replaces the dialog with the token. **Not prefixed** |

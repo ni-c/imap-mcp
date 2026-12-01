@@ -443,3 +443,70 @@ describe('IMAP_TRUSTED_AUTHSERV_ID', () => {
     );
   });
 });
+
+const schemes = (value?: string) =>
+  loadConfig(env(value === undefined ? {} : { IMAP_LINK_SCHEMES: value })).imap
+    .linkSchemes;
+
+describe('IMAP_LINK_SCHEMES', () => {
+  it('shows https, http and mailto destinations when unset', () => {
+    expect(schemes()).toEqual(['https', 'http', 'mailto']);
+  });
+
+  it('keeps the default for an empty value and for nothing but commas', () => {
+    expect(schemes('')).toEqual(['https', 'http', 'mailto']);
+    expect(schemes(' , ,')).toEqual(['https', 'http', 'mailto']);
+  });
+
+  it('shows none for "none", in any case', () => {
+    expect(schemes('none')).toEqual([]);
+    expect(schemes(' NONE ')).toEqual([]);
+  });
+
+  it('reads a list lower-cased, trimmed and without repeats', () => {
+    expect(schemes(' HTTPS, tel ,https,web+app')).toEqual([
+      'https',
+      'tel',
+      'web+app',
+    ]);
+  });
+
+  it('refuses "none" next to a scheme', () => {
+    expect(refuses({ IMAP_LINK_SCHEMES: 'none,https' })).toContain('"none"');
+  });
+
+  it.each(['1http', 'ht tp', 'https:', 'http://', '-x', 'a'.repeat(33)])(
+    'refuses %j, which is no scheme, without echoing it',
+    (value) => {
+      const message = refuses({ IMAP_LINK_SCHEMES: `https,${value}` });
+      expect(message).toContain('entry 2 is not a URI scheme');
+      expect(message).not.toContain(value);
+    }
+  );
+
+  it.each([
+    'javascript',
+    'JavaScript',
+    'vbscript',
+    'data',
+    'file',
+    'blob',
+    'filesystem',
+    'about',
+    'cid',
+    'mid',
+  ])('refuses %s even when listed', (value) => {
+    expect(refuses({ IMAP_LINK_SCHEMES: `https,${value}` })).toContain(
+      `may not list "${value.toLowerCase()}"`
+    );
+  });
+
+  it('refuses more than sixteen entries', () => {
+    const many = Array.from({ length: 17 }, (_, i) => `s${i}`).join(',');
+    expect(refuses({ IMAP_LINK_SCHEMES: many })).toContain('at most 16');
+    expect(
+      loadConfig(env({ IMAP_LINK_SCHEMES: many.replace(/,s16$/, '') })).imap
+        .linkSchemes
+    ).toHaveLength(16);
+  });
+});

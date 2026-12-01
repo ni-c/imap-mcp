@@ -28,7 +28,7 @@ import { ToolInputError } from '../src/errors.js';
  * module in both repositories, then this constant in both.
  */
 const MODULE_SHA256 =
-  '26e1b07bca8e95dde782f02bd3cef9f0f1011371a296894d19644dc3914b29b8';
+  '4f1254cda957bd5044a3458b15105b68c016a29a336ea7c547671e55b8785e7a';
 
 const REFUSED = /left as text/;
 

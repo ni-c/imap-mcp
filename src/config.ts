@@ -61,6 +61,11 @@ export interface ImapConfig {
   maxExtractBytes: number;
   /** How long one IMAP command may take before the call is abandoned. */
   commandTimeoutMs: number;
+  /**
+   * Lower-case URI schemes whose anchor destinations an HTML-only body shows
+   * next to the link text. Empty shows none, which is the 0.8.0 output.
+   */
+  linkSchemes: string[];
 }
 
 export interface Config {
@@ -144,6 +149,34 @@ const MAX_MAILBOX_LENGTH = 255;
 /** Matches the `keyword` tool parameter, which is the other place one is typed. */
 const MAX_KEYWORD_LENGTH = 64;
 const MAX_ATTACHMENT_TYPES = 64;
+
+/**
+ * The schemes whose anchor destinations are shown by default: the ones a
+ * text/plain part already puts in front of the model whenever it prints them.
+ * `tel` is left to the operator because a number reads as text either way.
+ */
+export const DEFAULT_LINK_SCHEMES = ['https', 'http', 'mailto'];
+const MAX_LINK_SCHEMES = 16;
+/** RFC 3986 section 3.1, compared lower-case: schemes are case-insensitive. */
+const URI_SCHEME = /^[a-z][a-z0-9+.-]{0,31}$/;
+/**
+ * Schemes that are refused even when listed. Each one either runs code
+ * (`javascript`, `vbscript`), carries its own content instead of pointing at
+ * any (`data`, `blob`, `filesystem`, `about`), reads the reader's machine
+ * (`file`) or names a part of this very message (`cid`, `mid`, RFC 2392),
+ * which a destination outside the mail cannot reach.
+ */
+const REFUSED_LINK_SCHEMES = new Set([
+  'javascript',
+  'vbscript',
+  'data',
+  'blob',
+  'filesystem',
+  'about',
+  'file',
+  'cid',
+  'mid',
+]);
 
 /**
  * The rule the `mailbox` tool parameter applies, imported rather than spelled
@@ -273,6 +306,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           'IMAP_COMMAND_TIMEOUT_SECONDS',
           MAX_COMMAND_TIMEOUT_SECONDS
         ) * 1000,
+      linkSchemes: parseLinkSchemes(env.IMAP_LINK_SCHEMES),
     },
     // Defaults to true, unlike the rest of the family — see the field comment.
     readOnly: env.IMAP_READ_ONLY !== 'false',
@@ -450,6 +484,59 @@ function parseTypes(raw: string | undefined): string[] {
     console.error(
       `imap-mcp: IMAP_ATTACHMENT_TYPES entry ${bad + 1} is not a media type ` +
         `such as application/pdf (got ${describeValue(entries[bad] as string)})`
+    );
+    process.exit(1);
+  }
+  return entries;
+}
+
+/**
+ * The schemes whose anchor destinations an HTML-only body shows.
+ *
+ * Unset or empty keeps the default, as for every list here; `none` is the
+ * explicit way to show none, and alone only — `none,https` is a contradiction
+ * the operator should hear about. An entry that is not a scheme, or a scheme
+ * from the refused list, ends the process: a typo that silently showed no
+ * links would read as a server that has none to show.
+ */
+function parseLinkSchemes(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_LINK_SCHEMES;
+  const entries = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter((entry) => entry !== '')
+    ),
+  ];
+  if (entries.length === 0) return DEFAULT_LINK_SCHEMES;
+  if (entries.includes('none')) {
+    if (entries.length === 1) return [];
+    console.error(
+      'imap-mcp: IMAP_LINK_SCHEMES lists "none" together with other schemes; ' +
+        'set it to "none" alone to show no link destinations'
+    );
+    process.exit(1);
+  }
+  if (entries.length > MAX_LINK_SCHEMES) {
+    console.error(
+      `imap-mcp: IMAP_LINK_SCHEMES lists ${entries.length} entries; at most ${MAX_LINK_SCHEMES} are accepted`
+    );
+    process.exit(1);
+  }
+  const bad = entries.findIndex((entry) => !URI_SCHEME.test(entry));
+  if (bad >= 0) {
+    console.error(
+      `imap-mcp: IMAP_LINK_SCHEMES entry ${bad + 1} is not a URI scheme such ` +
+        `as https (got ${describeValue(entries[bad] as string)})`
+    );
+    process.exit(1);
+  }
+  const refused = entries.find((entry) => REFUSED_LINK_SCHEMES.has(entry));
+  if (refused !== undefined) {
+    console.error(
+      `imap-mcp: IMAP_LINK_SCHEMES may not list "${refused}": its destinations ` +
+        'run code, embed content or point inside the message itself'
     );
     process.exit(1);
   }

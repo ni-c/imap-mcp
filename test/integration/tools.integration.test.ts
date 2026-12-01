@@ -88,6 +88,9 @@ describe('the server and its mailboxes', () => {
     expect(info).toContain('MOVE');
     expect(info).toContain('"write_tools_enabled": true');
     expect(info).toContain('"command_timeout_seconds": 60');
+    expect(info).toMatch(
+      /"link_schemes": \[\s*"https",\s*"http",\s*"mailto"\s*\]/
+    );
     // The password must not come back out.
     expect(info).not.toContain('integration-not-a-secret');
   });
@@ -111,6 +114,16 @@ describe('reading what was delivered', () => {
     expect(message).toContain(SUBJECTS.first);
     expect(message).toContain('sender@example.org');
     expect(message).toContain(`Body of "${SUBJECTS.first}"`);
+  });
+
+  it('shows where the links of an HTML-only message go, and only the allowed ones', async () => {
+    const uid = await uidOf(SUBJECTS.htmlOnly);
+    const message = await asking.call('get_message', { uid });
+    expect(message).toContain(
+      'Confirm viewing <https://booking.example.org/confirm?id=42&lang=en>'
+    );
+    expect(message).toContain('Cancel');
+    expect(message).not.toContain('javascript:');
   });
 
   it('frames the mailbox as untrusted, on every read', async () => {

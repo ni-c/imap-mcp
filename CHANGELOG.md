@@ -12,6 +12,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
      last in the file so the link definitions come along. -->
 <!-- #region changelog -->
 
+## [Unreleased]
+
+### Added
+
+- `get_message` shows where the links of a message without a plain-text part go: the
+  destination follows the link text in angle brackets, `Accept offer <https://example.com/offer>`,
+  never as a Markdown link (#92). It is the destination a browser would follow — character
+  references decoded, tab and newline removed, the host in punycode. Hidden links stay
+  dropped, an image-only link shows its destination alone, text that already is its
+  destination is not repeated, one destination is cut at 200 characters with its host kept
+  whole, and all of them together at 5 000. A `text/html` attachment read with
+  `get_attachments` is shown the same way; document extraction is unchanged.
+- `IMAP_LINK_SCHEMES` chooses which schemes are shown, `https,http,mailto` by default and
+  `none` for none. An entry that is not a scheme, and `javascript`, `vbscript`, `data`,
+  `blob`, `filesystem`, `about`, `file`, `cid` and `mid`, stop the server at startup.
+  `get_server_info` reports it as `limits.link_schemes`.
+- `security.suspicious` reports `deceptive-link` for link text that names another host or
+  address than the link opens, hides what it says with formatting characters, or for a
+  destination on an internationalised domain or with a user name in front of the host —
+  the rule `save_draft` applies to the links it writes.
+
+### Changed
+
+- The output of `get_message` for a message without a plain-text part now carries link
+  destinations; `IMAP_LINK_SCHEMES=none` restores the previous output. The injection
+  heuristics read that body without the destinations, so a newsletter's
+  `Open in browser <https://…>` no longer counts as `url-command`.
+
 ## [0.8.0] - 2026-11-24
 
 ### Added
@@ -879,6 +907,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every change to the mailbox is logged to stderr with UIDs and folder, never
   subjects.
 
+[Unreleased]: https://github.com/ni-c/imap-mcp/compare/v0.8.0...HEAD
 [0.8.0]: https://github.com/ni-c/imap-mcp/releases/tag/v0.8.0
 [0.7.0]: https://github.com/ni-c/imap-mcp/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ni-c/imap-mcp/releases/tag/v0.6.0
