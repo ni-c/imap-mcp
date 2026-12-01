@@ -8,7 +8,10 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import type { Config } from '../src/config.js';
-import { DEFAULT_ATTACHMENT_TYPES } from '../src/config.js';
+import {
+  DEFAULT_ATTACHMENT_TYPES,
+  DEFAULT_LINK_SCHEMES,
+} from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { FakeImap, message, type FakeMailbox } from './fake-imap.js';
 
@@ -32,6 +35,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
       maxDownloadBytes: 25 * 1024 * 1024,
       maxExtractBytes: 10 * 1024 * 1024,
       commandTimeoutMs: 30_000,
+      linkSchemes: DEFAULT_LINK_SCHEMES,
       ...overrides.imap,
     },
     // Mirrors the real default: read-only unless the test says otherwise.

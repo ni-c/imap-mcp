@@ -5,9 +5,10 @@ import {
   defuseAutoFetch,
   detectSuspicious,
   escapeInvisible,
-  htmlToText,
+  htmlToTextWithLinks,
   sanitizeText,
 } from '../analyze.js';
+import { DECEPTIVE_LINK, hasDeceptiveLink } from '../links.js';
 import {
   checkPolicy,
   collectAttachments,
@@ -190,6 +191,11 @@ export function registerReadTools(
             .describe(
               'How long one IMAP command may take before the call is abandoned (IMAP_COMMAND_TIMEOUT_SECONDS).'
             ),
+          link_schemes: z
+            .array(z.string())
+            .describe(
+              'URI schemes whose link destinations an HTML-only body shows next to the link text (IMAP_LINK_SCHEMES); empty shows none.'
+            ),
         }),
       }),
     },
@@ -268,6 +274,7 @@ export function registerReadTools(
             max_inline_attachment_bytes: config.imap.maxAttachmentBytes,
             allowed_attachment_types: config.imap.allowedAttachmentTypes,
             command_timeout_seconds: config.imap.commandTimeoutMs / 1000,
+            link_schemes: config.imap.linkSchemes,
           },
         });
       })
@@ -696,7 +703,8 @@ export function registerReadTools(
             const rendered = await renderMessage(
               uid,
               source,
-              config.imap.trustedAuthservId
+              config.imap.trustedAuthservId,
+              new Set(config.imap.linkSchemes)
             );
             const attachments = collectAttachments(message.bodyStructure).map(
               (candidate) =>
@@ -1468,16 +1476,21 @@ async function fetchAttachment(
     // An HTML attachment is a body in an envelope: without this it would keep
     // the elements a reader never sees, which is exactly where an instruction
     // meant only for the model gets parked.
-    const text =
-      candidate.contentType === 'text/html' ? htmlToText(decoded) : decoded;
-    const cleaned = defuseAutoFetch(sanitizeText(text));
+    const body =
+      candidate.contentType === 'text/html'
+        ? htmlToTextWithLinks(decoded, new Set(config.imap.linkSchemes))
+        : { text: decoded, plain: decoded, links: [] };
+    const cleaned = defuseAutoFetch(sanitizeText(body.text));
+    // Scanned without the destinations, as a message body is: see renderMessage.
+    const scanned = defuseAutoFetch(sanitizeText(body.plain));
     return fencedUntrustedResult(
       prefix,
       cleaned,
       [
         ...new Set([
           ...filenameShapes(candidate),
-          ...detectSuspicious(`${candidate.filename}\n${cleaned}`),
+          ...detectSuspicious(`${candidate.filename}\n${scanned}`),
+          ...(hasDeceptiveLink(body.links) ? [DECEPTIVE_LINK] : []),
         ]),
       ],
       {

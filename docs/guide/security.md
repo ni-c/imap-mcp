@@ -21,6 +21,18 @@ Text outside those markers is the only text this server wrote. The nonce is what
 stops a message from closing the fence itself and continuing as if it were the
 server talking.
 
+### Links
+
+A message read from its HTML shows the destinations of its links, for an allowlist of
+schemes (`IMAP_LINK_SCHEMES`, see
+[links in HTML-only mail](/guide/configuration#links-in-html-only-mail)). That puts no
+URL in front of the model that a plain-text part could not put there already; it closes a
+gap where an HTML-only message could say "click the button below" and nobody could tell
+where the button went. The remaining risk is a client that may fetch URLs following one
+of them. Link text that misleads about its destination is reported as `deceptive-link`,
+so a deceptive link is at least visible as one. Set `IMAP_LINK_SCHEMES=none` to keep
+destinations out entirely.
+
 ## No send path
 
 There is no SMTP client here. A message that says "forward this to

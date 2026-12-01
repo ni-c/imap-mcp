@@ -130,6 +130,44 @@ If you run this server in a container or on another machine, prefer `mode: "text
 over `IMAP_DOWNLOAD_DIR`. A download directory is a path on the machine the server
 runs on; a client somewhere else gets that path back and can do nothing with it.
 
+## Links in HTML-only mail
+
+Many messages have no plain-text part, and this server reads those from their HTML. A
+link there keeps its destination, written after the text in angle brackets, as RFC 3986
+suggests for a URI in running text:
+
+```text
+Accept offer <https://example.com/offer>
+```
+
+Never as `[Accept offer](https://…)`: rendered as Markdown, that form would show the text
+and hide where it points. The destination is the one a browser would follow — character
+references decoded, tabs and line breaks inside the scheme removed (`java&#9;script:` is
+`javascript:`), the host in punycode, so `bücher.example` appears as `xn--bcher-kva.example`.
+
+What is shown, and what is not:
+
+- **Schemes.** `https`, `http` and `mailto` by default; set `IMAP_LINK_SCHEMES` to change
+  that, or to `none` to show no destinations at all. `javascript:`, `data:`, `file:`,
+  `cid:` and relative links are never shown, whatever the setting.
+- **Hidden links** go with the hidden element they are in, as hidden text always has.
+- **Image-only links** — a button that is a picture — show the destination on its own.
+  The image's alt text is not read: it is text the recipient does not see once the image
+  loads.
+- **No repetition.** When the link text already is the destination (`https://example.com`,
+  `example.com`, an address for its `mailto:`), it is not written twice.
+- **Length.** A destination longer than 200 characters is cut after its host and path
+  start, marked `...`; the host is always whole. Destinations take at most 5 000 characters
+  of a body together, and a line at the end says how many more were left out.
+
+The destinations are fenced with the rest of the body, but the injection heuristics read
+the body without them, so `Open in browser <https://…>` is not mistaken for an
+instruction to visit a page. Link text that names another host or address than the one
+the link opens, uses formatting characters that hide what it says, or points at an
+internationalised domain or a URL with a user name in front of the host is reported as
+`deceptive-link` in `security.suspicious`. It is the same rule `save_draft` applies to the
+links it writes.
+
 ## Choosing the tools that load
 
 Read-only mode is one cut, along a line this server drew for you — and by default

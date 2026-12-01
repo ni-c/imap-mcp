@@ -4,12 +4,14 @@ import type { AddressObject, ParsedMail } from 'mailparser';
 
 import {
   assess,
-  htmlToText,
+  htmlToTextWithLinks,
   sanitizeText,
   stripInvisible,
+  type HtmlWithLinks,
   type SecurityAssessment,
 } from './analyze.js';
 import { collectAttachments, type AttachmentCandidate } from './attachments.js';
+import { DECEPTIVE_LINK, hasDeceptiveLink } from './links.js';
 
 /**
  * Per-field caps. One oversized header must not be able to eat the whole result
@@ -135,7 +137,8 @@ export interface RenderedMessage {
 export async function renderMessage(
   uid: number,
   source: Buffer,
-  trustedAuthservId?: string
+  trustedAuthservId?: string,
+  linkSchemes: ReadonlySet<string> = new Set()
 ): Promise<RenderedMessage> {
   const parsed: ParsedMail = await simpleParser(source, {
     // Attachments are fetched deliberately, one at a time, through the policy
@@ -149,15 +152,19 @@ export async function renderMessage(
     skipHtmlToText: true,
   });
 
-  const body = bodyTextOf(parsed);
-  const text = sanitizeText(body);
+  const body = bodyTextOf(parsed, linkSchemes);
+  const text = sanitizeText(body.text);
   // The subject as shown, capped: the raw header is bounded only by the
-  // parser's head limit, and every heuristic below scans it.
+  // parser's head limit, and every heuristic below scans it. The body without
+  // link destinations: "Open in browser <https://…>" is how a newsletter
+  // starts, not an instruction to visit anything — a URL the sender printed as
+  // text is still there, and still counts.
   const security = assess(
-    `${sanitizeText(parsed.subject ?? '', SUBJECT_MAX)}\n${text}`,
+    `${sanitizeText(parsed.subject ?? '', SUBJECT_MAX)}\n${sanitizeText(body.plain)}`,
     headerValue(parsed, 'authentication-results'),
     trustedAuthservId
   );
+  if (hasDeceptiveLink(body.links)) security.suspicious.push(DECEPTIVE_LINK);
 
   const content = [
     `From: ${sanitizeText(formatParsedAddresses(parsed.from), ADDRESS_MAX)}`,
@@ -260,14 +267,18 @@ function dateOf(parsed: ParsedMail): string | undefined {
  * the recipient never sees, which is precisely where an instruction meant only
  * for the model would be parked.
  */
-function bodyTextOf(parsed: ParsedMail): string {
+function bodyTextOf(
+  parsed: ParsedMail,
+  linkSchemes: ReadonlySet<string>
+): Pick<HtmlWithLinks, 'text' | 'plain' | 'links'> {
   if (typeof parsed.text === 'string' && parsed.text.trim() !== '') {
-    return parsed.text;
+    return { text: parsed.text, plain: parsed.text, links: [] };
   }
   if (typeof parsed.html === 'string' && parsed.html !== '') {
-    return htmlToText(parsed.html);
+    return htmlToTextWithLinks(parsed.html, linkSchemes);
   }
-  return '(no text content)';
+  const none = '(no text content)';
+  return { text: none, plain: none, links: [] };
 }
 
 function headerValue(parsed: ParsedMail, name: string): string | undefined {

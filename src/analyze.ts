@@ -355,8 +355,260 @@ function hasHiddenStyle(tag: string): boolean {
  * and the fencing in {@link wrapUntrusted} is what carries the weight.
  */
 export function htmlToText(html: string, maxChars = MAX_HTML_CHARS): string {
+  return decodeCharacterReferences(walkHtml(html, maxChars).out.join(''));
+}
+
+/** An anchor a reader can follow, as {@link htmlToTextWithLinks} shows it. */
+export interface ShownLink {
+  /** The link text as the reader sees it, empty for an image-only link. */
+  text: string;
+  /** The destination, WHATWG-serialised and uncut. */
+  destination: string;
+}
+
+export interface HtmlWithLinks {
+  /** The text with each shown destination after its link text, in `<…>`. */
+  text: string;
+  /** The same text without destinations: exactly what {@link htmlToText} returns. */
+  plain: string;
+  /** Every destination that `text` shows. */
+  links: ShownLink[];
+}
+
+/**
+ * Cap on one destination as shown. The scheme and authority always survive
+ * whole — they are what says where a link goes — and the rest is cut with an
+ * ellipsis, `...`. A tracking URL runs to hundreds of characters of which the reader
+ * needs the host.
+ */
+const MAX_LINK_CHARS = 200;
+/**
+ * Cap on all destinations of one body together, a tenth of
+ * {@link MAX_BODY_CHARS}: a newsletter with fifty tracked links must not push
+ * its own text past the body cap. Links past it stay text.
+ */
+const MAX_LINK_BUDGET_CHARS = 5_000;
+/** The longest scheme and authority shown uncut: a DNS name and some. */
+const MAX_AUTHORITY_CHARS = 4 * MAX_LINK_CHARS;
+/** Link text kept for comparing it with its destination. */
+const MAX_LINK_TEXT_CHARS = 1_000;
+
+/**
+ * {@link htmlToText}, with the destination of every anchor whose scheme is in
+ * `schemes` written after its text: `Accept offer <https://example.com/offer>`.
+ *
+ * Angle brackets rather than parentheses, as RFC 3986 appendix C recommends
+ * for a URI in running text: `)` is legal inside one, `>` is not once the
+ * destination is serialised. And never `[text](url)`, which a Markdown
+ * renderer would turn back into text that hides where it points.
+ *
+ * Anchors inside removed or hidden elements are gone with them, as before.
+ * A destination is shown only once, after its text, and not at all when the
+ * text already says exactly it.
+ */
+export function htmlToTextWithLinks(
+  html: string,
+  schemes: ReadonlySet<string>,
+  maxChars = MAX_HTML_CHARS
+): HtmlWithLinks {
+  const { out, anchors } = walkHtml(html, maxChars, schemes.size > 0);
+  const plain = decodeCharacterReferences(out.join(''));
+  const links: ShownLink[] = [];
+  const pieces: string[] = [];
+  let budget = MAX_LINK_BUDGET_CHARS;
+  let omitted = 0;
+  let copied = 0;
+  for (const anchor of anchors) {
+    const url = destinationOf(anchor.href, schemes);
+    if (url === undefined) continue;
+    const text = decodeCharacterReferences(
+      out.slice(anchor.start, anchor.end).join('')
+    )
+      .trim()
+      .slice(0, MAX_LINK_TEXT_CHARS);
+    if (saysSameAs(text, url)) continue;
+    const shown = shortened(url);
+    if (shown.length > budget) {
+      omitted += 1;
+      continue;
+    }
+    budget -= shown.length;
+    // Each stretch of text is decoded on its own, so a destination — already
+    // decoded once, from its attribute — is never decoded a second time.
+    pieces.push(
+      decodeCharacterReferences(out.slice(copied, anchor.end).join('')),
+      ` <${shown}>`
+    );
+    copied = anchor.end;
+    links.push({ text, destination: url.href });
+  }
+  pieces.push(decodeCharacterReferences(out.slice(copied).join('')));
+  if (omitted > 0) {
+    pieces.push(
+      `\n(${omitted} further link destination${omitted === 1 ? '' : 's'} omitted)`
+    );
+  }
+  return { text: pieces.join(''), plain, links };
+}
+
+/** Where an anchor's text starts and ends in the walk's output, and its href. */
+interface Anchor {
+  href: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * One attribute of a start tag, from where the last one ended: a name, and a
+ * value in double quotes, single quotes or none. Sticky and anchored, so the
+ * attributes of a tag are read in one forward pass.
+ */
+const ATTRIBUTE =
+  /[\s/]*([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/y;
+
+/** The `href` of an `<a` start tag, the first one as a browser takes it. */
+function hrefOf(tag: string): string | undefined {
+  ATTRIBUTE.lastIndex = 2;
+  for (
+    let match = ATTRIBUTE.exec(tag);
+    match !== null && match[0] !== '';
+    match = ATTRIBUTE.exec(tag)
+  ) {
+    if ((match[1] as string).toLowerCase() === 'href') {
+      return match[2] ?? match[3] ?? match[4] ?? '';
+    }
+  }
+  return undefined;
+}
+
+/** What the WHATWG URL parser removes from inside an input. */
+const URL_TAB_OR_NEWLINE = /[\t\n\r]/g;
+const URL_SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+/**
+ * ASCII a serialised opaque path keeps as it is and that would break the
+ * `<…>` around a destination. Everything past U+007E is percent-encoded by
+ * the serialiser already.
+ */
+const UNSAFE_IN_BRACKETS = /[ <>"]/g;
+
+/**
+ * The input with C0 controls and spaces trimmed from both ends, as the URL
+ * parser does. By index: the pattern form of a right trim, `[…]+$`, is tried
+ * from every position of a long run in the middle and is quadratic on it.
+ */
+function trimUrlEdges(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && value.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return value.slice(start, end);
+}
+
+/**
+ * The destination of an href as a browser would follow it, or nothing when
+ * its scheme is not allowed or it does not parse.
+ *
+ * Character references are decoded first, as the HTML tokenizer does before
+ * the URL parser sees the value, and the URL parser's own preprocessing comes
+ * next: C0 controls and spaces trimmed from the ends, tab and newline removed
+ * everywhere — `java&#9;script:` is `javascript:` to a browser and so to this
+ * check. The scheme is read only then. Relative references, which would need
+ * a base this server does not have, have no scheme and stay text.
+ */
+function destinationOf(
+  rawHref: string,
+  schemes: ReadonlySet<string>
+): URL | undefined {
+  const href = trimUrlEdges(decodeCharacterReferences(rawHref)).replace(
+    URL_TAB_OR_NEWLINE,
+    ''
+  );
+  const scheme = URL_SCHEME.exec(href)?.[1]?.toLowerCase();
+  if (scheme === undefined || !schemes.has(scheme)) return undefined;
+  const url = URL.parse(href);
+  if (url === null || url.protocol !== `${scheme}:`) return undefined;
+  if ((scheme === 'http' || scheme === 'https') && url.hostname === '') {
+    return undefined;
+  }
+  return url;
+}
+
+/** A destination as shown: serialised, bracket-safe, and cut after its authority. */
+function shortened(url: URL): string {
+  const href = url.href.replace(
+    UNSAFE_IN_BRACKETS,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+  );
+  if (href.length <= MAX_LINK_CHARS) return href;
+  // The authority is kept whole up to a point: a userinfo of thousands of
+  // characters is still part of it, and must not buy past the cap.
+  const keep =
+    url.host === ''
+      ? MAX_LINK_CHARS - 1
+      : Math.min(
+          Math.max(MAX_LINK_CHARS - 1, authorityEnd(href, url.protocol)),
+          MAX_AUTHORITY_CHARS
+        );
+  // Three dots rather than U+2026: sanitizeText folds that to these anyway.
+  return `${href.slice(0, keep)}...`;
+}
+
+/** Index just past the authority of a serialised hierarchical URL. */
+function authorityEnd(href: string, protocol: string): number {
+  const from = protocol.length + 2;
+  for (let i = from; i < href.length; i += 1) {
+    const c = href[i];
+    if (c === '/' || c === '?' || c === '#') return i;
+  }
+  return href.length;
+}
+
+/**
+ * Whether the link text already is its destination, so showing it again
+ * would only repeat it: the URL itself, the URL without its scheme or a
+ * trailing slash, the address of a `mailto:` or the digits of a `tel:`.
+ * Exact comparisons only — text that merely resembles its destination is
+ * exactly the case the destination has to be shown for.
+ */
+function saysSameAs(text: string, url: URL): boolean {
+  const said = text.normalize('NFKC').toLowerCase().replace(/\/$/, '');
+  if (said === '') return false;
+  const href = url.href.toLowerCase().replace(/\/$/, '');
+  if (said === href) return true;
+  const bare = href.slice(url.protocol.length).replace(/^\/\//, '');
+  if (said === bare) return true;
+  if (url.protocol === 'tel:') {
+    return digitsOf(said) !== '' && digitsOf(said) === digitsOf(bare);
+  }
+  return false;
+}
+
+/** The digits of a telephone number, its visual separators dropped. */
+function digitsOf(value: string): string {
+  return value.replace(/[^0-9]/g, '');
+}
+
+/**
+ * The walk behind {@link htmlToText}: the text runs and separators it emits,
+ * undecoded, and — when asked for — the anchors it passed and where their text
+ * sits in `out`.
+ */
+function walkHtml(
+  html: string,
+  maxChars: number,
+  collectAnchors = false
+): { out: string[]; anchors: Anchor[] } {
   const source = html.slice(0, maxChars);
   const out: string[] = [];
+  const anchors: Anchor[] = [];
+  let open: { href: string; start: number } | undefined;
+  // An anchor ends at its `</a>`, at the next `<a` — the HTML parser closes the
+  // first one there too — or with the document.
+  const closeAnchor = (): void => {
+    if (open === undefined) return;
+    anchors.push({ ...open, end: out.length });
+    open = undefined;
+  };
 
   // Forward-only cursors. Each call may advance them, never rewind them, so
   // across the whole document each scans the input at most once — the same
@@ -452,6 +704,12 @@ export function htmlToText(html: string, maxChars = MAX_HTML_CHARS): string {
       }
     }
 
+    if (collectAnchors && name === 'a') {
+      closeAnchor();
+      const href = closing ? undefined : hrefOf(tag);
+      if (href !== undefined) open = { href, start: out.length };
+    }
+
     if (!closing && (BR_TAG.test(tag) || LINE_BREAK_TAGS.has(name ?? ''))) {
       out.push('\n');
     } else if (name !== undefined && BLOCK_TAGS.has(name)) {
@@ -462,7 +720,8 @@ export function htmlToText(html: string, maxChars = MAX_HTML_CHARS): string {
     i = gt + 1;
   }
 
-  return decodeCharacterReferences(out.join(''));
+  closeAnchor();
+  return { out, anchors };
 }
 
 /**

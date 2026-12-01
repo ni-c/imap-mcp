@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { htmlToText } from '../src/analyze.js';
+import { htmlToText, htmlToTextWithLinks } from '../src/analyze.js';
 import { extractZipDocument } from '../src/extract/ooxml.js';
 import { expandsTooFar } from '../src/extract/pdf.js';
 import { zip } from './document-fixtures.js';
@@ -111,4 +111,34 @@ describe('the OOXML readers are linear in the number of unclosed tags', () => {
     };
     expect(await timed(() => extract('xlsx', files))).toBeLessThan(1_000);
   }, 20_000);
+});
+
+describe('link destinations are linear in the number of anchors', () => {
+  const schemes = new Set(['https', 'http', 'mailto', 'tel']);
+  // htmlToText reads 512 000 characters of a body; the units fill that.
+  const cases: Record<string, string> = {
+    'anchors with a destination each': '<a href="https://x.example/a">x</a>',
+    'anchors that are never closed': '<a href="https://x.example/">x',
+    'a quote that never closes': '<a x=" href=>',
+    'unquoted attributes without a value': '<a b c d e f g h>',
+    'hrefs of nothing but spaces': `<a href="${' '.repeat(40)}x">`,
+    'anchors with tab-split schemes': '<a href="java\tscript:x">y</a>',
+  };
+  for (const [name, unit] of Object.entries(cases)) {
+    it(`answers ${name} in linear time`, async () => {
+      await expectLinear(async (size) =>
+        htmlToTextWithLinks(
+          unit.repeat(Math.ceil(size / 20 / unit.length)),
+          schemes
+        )
+      );
+    }, 40_000);
+  }
+
+  it('answers one attribute value of 500 000 spaces at once', () => {
+    const html = `<a href="${' '.repeat(500_000)}https://x.example/">x</a>`;
+    const started = performance.now();
+    htmlToTextWithLinks(html, schemes);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });
