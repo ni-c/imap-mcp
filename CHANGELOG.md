@@ -907,6 +907,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every change to the mailbox is logged to stderr with UIDs and folder, never
   subjects.
 
+[Unreleased]: https://github.com/ni-c/imap-mcp/compare/v0.8.0...HEAD
 [0.8.0]: https://github.com/ni-c/imap-mcp/releases/tag/v0.8.0
 [0.7.0]: https://github.com/ni-c/imap-mcp/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ni-c/imap-mcp/releases/tag/v0.6.0
