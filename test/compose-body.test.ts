@@ -767,6 +767,14 @@ function timed(work: () => unknown): number {
   return performance.now() - started;
 }
 
+/**
+ * Best of three: a GC pause or a busy runner only ever adds time, so the
+ * minimum is the measurement and a growth ratio keeps its limit.
+ */
+function best(work: () => void): number {
+  return Math.min(timed(work), timed(work), timed(work));
+}
+
 function fill(unit: string, size: number): string {
   return unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
 }
@@ -809,8 +817,8 @@ describe('rendering is linear', () => {
       }
     };
     render(1_000)();
-    const small = timed(render(MAX_MARKDOWN_CHARS / 4));
-    const large = timed(render(MAX_MARKDOWN_CHARS));
+    const small = best(render(MAX_MARKDOWN_CHARS / 4));
+    const large = best(render(MAX_MARKDOWN_CHARS));
     expect(large).toBeLessThan(5_000);
     expect(large / Math.max(small, 25)).toBeLessThan(8);
   });
