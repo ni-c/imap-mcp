@@ -57,7 +57,7 @@
     "fflate": "^0.8.3",
     "imapflow": "^2.10.0",
     "mailparser": "^3.14.1",
-    "markdown-it": "15.0.3",
+    "markdown-it": "15.1.1",
     "mcp-approval": "^0.8.2",
     "mcp-tool-allowlist": "^0.2.1",
     "unpdf": "^2.1.0",
